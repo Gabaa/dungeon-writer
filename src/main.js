@@ -42,6 +42,7 @@ app.innerHTML = `
     <a class="brand" href="#" aria-label="Dungeon Writer home"><span class="brand-mark">D</span> dungeon writer</a>
     <div class="top-actions">
       <span class="save-state" id="save-state"><span class="save-dot"></span> Saved in this browser</span>
+      <button class="about-button" id="about-button" type="button">About</button>
       <button class="button button-quiet" id="export-button" type="button"><span aria-hidden="true">↓</span> Export Markdown</button>
     </div>
   </header>
@@ -94,6 +95,22 @@ app.innerHTML = `
     </section>
     <footer><span>Make it strange. Make it yours.</span><span class="starter-label">Your work is stored in this browser.</span></footer>
   </main>
+  <dialog class="about-dialog" id="about-dialog" aria-labelledby="about-title">
+    <div class="about-dialog-heading">
+      <div>
+        <span class="section-index">ABOUT THIS TOOL</span>
+        <h2 id="about-title">Dungeon Writer</h2>
+      </div>
+      <form method="dialog"><button class="icon-button" type="submit" aria-label="Close About dialog">×</button></form>
+    </div>
+    <p class="about-copy">A local-first workspace for sketching dungeon layouts, keying rooms, and exporting your notes. The ideas below helped inspire it; this list will grow as the tool does.</p>
+    <h3 class="about-subheading">Dungeon-making inspirations</h3>
+    <ul class="inspiration-list">
+      <li><a href="https://newschoolrevolution.com/the-keys-to-my-heart/" target="_blank" rel="noopener noreferrer"><span>The Keys to My Heart</span><small>New School Revolution ↗</small></a></li>
+      <li><a href="https://hilanderrpgs.bearblog.dev/zlda-dungeons/" target="_blank" rel="noopener noreferrer"><span>ZLDA Dungeons</span><small>Highlander RPGs ↗</small></a></li>
+      <li><a href="https://patchworkpaladin.com/2026/12/20/pseudocode-dungeons/" target="_blank" rel="noopener noreferrer"><span>Pseudocode Dungeons</span><small>Patchwork Paladin ↗</small></a></li>
+    </ul>
+  </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 `;
 
@@ -102,6 +119,9 @@ const premiseInput = document.querySelector('#dungeon-premise');
 const roomEditor = document.querySelector('#room-editor');
 const map = document.querySelector('#map');
 const status = document.querySelector('#save-state');
+const aboutDialog = document.querySelector('#about-dialog');
+
+document.querySelector('#about-button').addEventListener('click', () => aboutDialog.showModal());
 
 function showStatus(message, kind = '') {
   const toast = document.querySelector('#toast');
