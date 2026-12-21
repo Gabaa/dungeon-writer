@@ -47,6 +47,30 @@ test('Markdown includes passage type, details, and GM notes for linked rooms', (
   assert.ok(markdown.includes(`## ${second.number}. ${second.name}`));
 });
 
+test('Markdown embeds a self-contained SVG map with escaped room labels', () => {
+  const dungeon = createDungeon(2, 'The Vault');
+  dungeon.rooms[0].x = 12;
+  dungeon.rooms[0].y = 30;
+  dungeon.rooms[1].x = 176;
+  dungeon.rooms[1].y = 162;
+  dungeon.rooms[0].name = `A & "secret" 'quote'`;
+  const markdown = exportMarkdown(dungeon);
+  const svg = markdown.slice(markdown.indexOf('<svg'), markdown.indexOf('</svg>') + '</svg>'.length);
+  assert.match(markdown, /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(markdown, /<line x1="119" y1="89" x2="283" y2="221" stroke="#c8c9bc"/);
+  assert.match(svg, /A &amp; &quot;secret&quot; &apos;quote&apos;/);
+  assert.doesNotMatch(svg, /A & "secret"/);
+  assert.match(markdown, /<div>\n<svg/);
+  assert.doesNotMatch(svg, /<img[^>]+src=/);
+});
+
+test('Markdown map remains valid for an empty dungeon', () => {
+  const markdown = exportMarkdown({ title: 'Empty', premise: '', rooms: [], connections: [] });
+  assert.match(markdown, /<svg[^>]+viewBox="0 0 640 330"/);
+  assert.match(markdown, />No rooms yet\.<\/text>/);
+  assert.doesNotMatch(markdown, /NaN|undefined/);
+});
+
 test('local persistence saves and reads the project model', () => {
   const data = new Map();
   const storage = {

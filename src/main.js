@@ -4,6 +4,9 @@ import {
   createRoom,
   exportMarkdown,
   loadDungeon,
+  MAP_PADDING,
+  MAP_ROOM_HEIGHT,
+  MAP_ROOM_WIDTH,
   ROOM_SPACING_X,
   ROOM_SPACING_Y,
   saveDungeon,
@@ -153,9 +156,6 @@ function renderEditor() {
 }
 
 function renderMap() {
-  const padding = 55;
-  const roomWidth = 128;
-  const roomHeight = 68;
   if (!dungeon.rooms.length) {
     map.setAttribute('viewBox', '0 0 640 330');
     map.innerHTML = '';
@@ -169,10 +169,10 @@ function renderMap() {
   const minY = Math.min(...dungeon.rooms.map((room) => room.y));
   const maxX = Math.max(...dungeon.rooms.map((room) => room.x));
   const maxY = Math.max(...dungeon.rooms.map((room) => room.y));
-  const offsetX = padding - minX;
-  const offsetY = padding - minY;
-  const width = Math.max(500, maxX - minX + roomWidth + padding * 2);
-  const height = Math.max(290, maxY - minY + roomHeight + padding * 2);
+  const offsetX = MAP_PADDING - minX;
+  const offsetY = MAP_PADDING - minY;
+  const width = Math.max(500, maxX - minX + MAP_ROOM_WIDTH + MAP_PADDING * 2);
+  const height = Math.max(290, maxY - minY + MAP_ROOM_HEIGHT + MAP_PADDING * 2);
   map.setAttribute('viewBox', `0 0 ${width} ${height}`);
 
   const position = (room) => ({ x: room.x + offsetX, y: room.y + offsetY });
@@ -183,7 +183,7 @@ function renderMap() {
     const a = position(from);
     const b = position(to);
     const active = selectedConnectionId === link.id;
-    return `<g class="edge-group ${active ? 'edge-selected' : ''}" data-connection="${escapeHtml(link.id)}" tabindex="0" role="button" aria-label="${escapeHtml(`${from.name} to ${to.name}, ${link.type}`)}"><line x1="${a.x + roomWidth / 2}" y1="${a.y + roomHeight / 2}" x2="${b.x + roomWidth / 2}" y2="${b.y + roomHeight / 2}" class="edge-hit"/><line x1="${a.x + roomWidth / 2}" y1="${a.y + roomHeight / 2}" x2="${b.x + roomWidth / 2}" y2="${b.y + roomHeight / 2}" class="edge-line"/></g>`;
+    return `<g class="edge-group ${active ? 'edge-selected' : ''}" data-connection="${escapeHtml(link.id)}" tabindex="0" role="button" aria-label="${escapeHtml(`${from.name} to ${to.name}, ${link.type}`)}"><line x1="${a.x + MAP_ROOM_WIDTH / 2}" y1="${a.y + MAP_ROOM_HEIGHT / 2}" x2="${b.x + MAP_ROOM_WIDTH / 2}" y2="${b.y + MAP_ROOM_HEIGHT / 2}" class="edge-hit"/><line x1="${a.x + MAP_ROOM_WIDTH / 2}" y1="${a.y + MAP_ROOM_HEIGHT / 2}" x2="${b.x + MAP_ROOM_WIDTH / 2}" y2="${b.y + MAP_ROOM_HEIGHT / 2}" class="edge-line"/></g>`;
   }).join('');
 
   const nodes = dungeon.rooms.map((room) => {
@@ -191,7 +191,7 @@ function renderMap() {
     const selected = selectedRoomId === room.id;
     const waiting = connectMode && connectFromId === room.id;
     return `<g class="room-node ${selected ? 'room-selected' : ''} ${waiting ? 'room-connect-start' : ''}" data-room="${escapeHtml(room.id)}" transform="translate(${p.x} ${p.y})" tabindex="0" role="button" aria-label="${escapeHtml(`Room ${room.number}: ${room.name}`)}">
-      <rect width="${roomWidth}" height="${roomHeight}" rx="12"></rect>
+      <rect width="${MAP_ROOM_WIDTH}" height="${MAP_ROOM_HEIGHT}" rx="12"></rect>
       <circle cx="23" cy="24" r="13"></circle>
       <text class="room-number" x="23" y="28">${room.number}</text>
       <text class="room-name" x="45" y="27">${escapeHtml(truncate(room.name || `Room ${room.number}`, 13))}</text>

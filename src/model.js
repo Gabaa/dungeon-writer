@@ -1,6 +1,9 @@
 export const STORAGE_KEY = 'dungeon-writer.project.v1';
 export const ROOM_SPACING_X = 164;
 export const ROOM_SPACING_Y = 132;
+export const MAP_ROOM_WIDTH = 128;
+export const MAP_ROOM_HEIGHT = 68;
+export const MAP_PADDING = 55;
 
 const createId = () => `room-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -79,6 +82,74 @@ export function markdownEscape(value) {
   return String(value ?? '').replaceAll('\\', '\\\\').replaceAll('|', '\\|').replaceAll('\n', '<br>\n');
 }
 
+function escapeSvg(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
+  })[char]);
+}
+
+function truncate(text, max) {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function exportMapSvg(dungeon) {
+  if (!dungeon.rooms.length) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Dungeon room layout" viewBox="0 0 640 330" width="640" height="330">
+  <title>Dungeon room layout</title>
+  <text x="320" y="165" text-anchor="middle" fill="#77786e" font-family="sans-serif" font-size="14">No rooms yet.</text>
+</svg>`;
+  }
+
+  const minX = Math.min(...dungeon.rooms.map((room) => room.x));
+  const minY = Math.min(...dungeon.rooms.map((room) => room.y));
+  const maxX = Math.max(...dungeon.rooms.map((room) => room.x));
+  const maxY = Math.max(...dungeon.rooms.map((room) => room.y));
+  const offsetX = MAP_PADDING - minX;
+  const offsetY = MAP_PADDING - minY;
+  const width = Math.max(500, maxX - minX + MAP_ROOM_WIDTH + MAP_PADDING * 2);
+  const height = Math.max(290, maxY - minY + MAP_ROOM_HEIGHT + MAP_PADDING * 2);
+  const position = (room) => ({ x: room.x + offsetX, y: room.y + offsetY });
+
+  const edges = dungeon.connections.map((link) => {
+    const from = dungeon.rooms.find((room) => room.id === link.from);
+    const to = dungeon.rooms.find((room) => room.id === link.to);
+    if (!from || !to) return '';
+    const a = position(from);
+    const b = position(to);
+    const label = `${from.name} to ${to.name}, ${link.type}${link.label ? `: ${link.label}` : ''}`;
+    return `<g role="img" aria-label="${escapeSvg(label)}">
+  <title>${escapeSvg(label)}</title>
+  <line x1="${a.x + MAP_ROOM_WIDTH / 2}" y1="${a.y + MAP_ROOM_HEIGHT / 2}" x2="${b.x + MAP_ROOM_WIDTH / 2}" y2="${b.y + MAP_ROOM_HEIGHT / 2}" stroke="#c8c9bc" stroke-width="2" stroke-dasharray="4 5"/>
+</g>`;
+  }).join('');
+
+  const nodes = dungeon.rooms.map((room) => {
+    const p = position(room);
+    const name = room.name || `Room ${room.number}`;
+    const keyed = room.description.trim() || room.objects.trim() || room.creatures.trim();
+    return `<g transform="translate(${p.x} ${p.y})" role="img" aria-label="${escapeSvg(`Room ${room.number}: ${name}`)}">
+  <title>${escapeSvg(`Room ${room.number}: ${name}`)}</title>
+  <rect width="${MAP_ROOM_WIDTH}" height="${MAP_ROOM_HEIGHT}" rx="12" fill="#fffefa" stroke="#dcded3" stroke-width="1.2"/>
+  <circle cx="23" cy="24" r="13" fill="#edece4"/>
+  <text x="23" y="28" text-anchor="middle" font-family="monospace" font-size="10" fill="#77786e">${escapeSvg(room.number)}</text>
+  <text x="45" y="27" font-family="sans-serif" font-size="11" font-weight="600" fill="#33372f">${escapeSvg(truncate(name, 13))}</text>
+  <text x="15" y="53" font-family="monospace" font-size="7" letter-spacing=".8" fill="#aaa99c">${keyed ? 'KEYED' : 'UNKEYED'}</text>
+  <circle cx="111" cy="53" r="3" fill="#d4d1c5"/>
+</g>`;
+  }).join('');
+
+  const grid = Array.from({ length: 10 }, (_, i) =>
+    `<circle cx="${(i % 5) * 90 + 28}" cy="${Math.floor(i / 5) * 90 + 30}" r="1"/>`,
+  ).join('');
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Dungeon room layout" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" style="display:block;max-width:100%;height:auto">
+  <title>${escapeSvg(dungeon.title || 'Dungeon')} map</title>
+  <g fill="#e7e5dc">${grid}</g>
+  ${edges}
+  ${nodes}
+</svg>`;
+}
+
 function listSection(title, content) {
   const items = String(content ?? '')
     .split('\n')
@@ -91,6 +162,7 @@ function listSection(title, content) {
 export function exportMarkdown(dungeon) {
   const title = markdownEscape(dungeon.title || 'Untitled Dungeon');
   const premise = String(dungeon.premise ?? '').trim();
+  const map = `<div>\n${exportMapSvg(dungeon)}\n</div>`;
   const rooms = [...dungeon.rooms].sort((a, b) => a.number - b.number);
   const connections = new Map(dungeon.rooms.map((room) => [room.id, []]));
   for (const link of dungeon.connections) {
@@ -125,7 +197,7 @@ export function exportMarkdown(dungeon) {
     '',
     '## Map',
     '',
-    '_See the editable map in Dungeon Writer._',
+    map,
     '',
     ...roomSections,
     '',

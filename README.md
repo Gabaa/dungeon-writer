@@ -21,7 +21,14 @@ Open `dist/index.html` directly in a modern browser. It contains the app's style
 
 - Generate a connected layout with 5–24 rooms, drag rooms to rearrange, add or delete rooms, and connect selected rooms.
 - Select rooms to add a description, objects/features, creatures, discoveries, and GM notes. Passage type and details are edited by selecting a connection.
-- The project is saved in browser local storage. Export a Pandoc-friendly Markdown file; browsers that support the File System Access API offer a save dialog, and others download the file.
+- The project is saved in browser local storage. Export a single Pandoc-friendly Markdown file with the dungeon map embedded as inline SVG; no image sidecar is created. Browsers that support the File System Access API offer a save dialog, and others download the file.
+- To make a PDF with the map included, use Pandoc's HTML-based PDF engine:
+
+  ```sh
+  pandoc dungeon.md -o dungeon.pdf --pdf-engine=wkhtmltopdf
+  ```
+
+  This requires Pandoc and `wkhtmltopdf`. Pandoc's default LaTeX-based PDF output is not recommended for this export because it may omit the inline SVG.
 
 Local storage is scoped to the browser and origin. For reliable persistence while developing, use the same local Vite URL. Export the Markdown file as a portable backup.
 
