@@ -1,10 +1,33 @@
-# dungeon-writer
+# Dungeon Writer
 
-A tool for writing dungeons fast.
+A local-first workspace for sketching a dungeon layout, keying its rooms, and exporting a Markdown document.
 
-## Goals
+## Run locally
 
-- A GUI tool that generates a dungeon layout and allows the user to modify it and fill in the rooms.
-- Room keying based on https://newschoolrevolution.com/the-keys-to-my-heart/, especially the Object-Oriented Keying type.
-- Dungeons built roughly according to https://hilanderrpgs.bearblog.dev/zlda-dungeons/. All creative input should come from the user, but the tool should make it easy and be able to generate a layout.
-- Completed dungeons output into Markdown file, with a syntax that allows PDF generation using e.g. pandoc.
+```sh
+npm install
+npm run dev
+```
+
+The development server is for authoring and previewing the app. To create the portable, self-contained app:
+
+```sh
+npm run build
+```
+
+Open `dist/index.html` directly in a modern browser. It contains the app's styles and scripts and does not need a web server or network connection.
+
+## Use
+
+- Generate a connected layout with 5–24 rooms, drag rooms to rearrange, add or delete rooms, and connect selected rooms.
+- Select rooms to add a description, objects/features, creatures, discoveries, and GM notes. Passage type and details are edited by selecting a connection.
+- The project is saved in browser local storage. Export a Pandoc-friendly Markdown file; browsers that support the File System Access API offer a save dialog, and others download the file.
+
+Local storage is scoped to the browser and origin. For reliable persistence while developing, use the same local Vite URL. Export the Markdown file as a portable backup.
+
+## Checks
+
+```sh
+npm test
+npm run build
+```
