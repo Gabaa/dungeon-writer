@@ -15,10 +15,8 @@ export function createRoom(number, x, y) {
     x,
     y,
     description: '',
-    objects: '',
-    creatures: '',
-    discoveries: '',
-    notes: '',
+    descriptionHtml: '',
+    keys: [],
   };
 }
 
@@ -61,7 +59,7 @@ export function createDungeon(count = 7, title = 'Untitled Dungeon') {
     }
   }
 
-  return { title, premise: '', rooms, connections };
+  return { title, rooms, connections };
 }
 
 export function loadDungeon(storage = globalThis.localStorage) {
@@ -71,11 +69,62 @@ export function loadDungeon(storage = globalThis.localStorage) {
   if (!parsed || typeof parsed.title !== 'string' || !Array.isArray(parsed.rooms) || !Array.isArray(parsed.connections)) {
     throw new Error('Saved dungeon data is invalid.');
   }
+  parsed.rooms = parsed.rooms.map((room) => {
+    const keys = [];
+    if (Array.isArray(room.keys)) {
+      keys.push(...room.keys.map((key) => ({
+        ...key,
+        id: String(key.id ?? createId()),
+        label: String(key.label ?? ''),
+        details: String(key.details ?? ''),
+        hidden: Array.isArray(key.hidden) ? key.hidden.map((item) => String(item ?? '')) : [],
+        position: Number.isFinite(key.position) ? key.position : String(room.description ?? '').indexOf(String(key.label ?? '')),
+        anchored: Boolean(key.anchored),
+      })));
+    } else {
+      for (const field of ['objects', 'creatures', 'discoveries']) {
+        for (const item of String(room[field] ?? '').split('\n').map((line) => line.trim()).filter(Boolean)) {
+          keys.push({ id: createId(), label: item, details: '', hidden: [], position: -1 });
+        }
+      }
+      const oldNotes = String(room.notes ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
+      if (oldNotes.length) {
+        keys.push({ id: createId(), label: 'Saved private notes', details: '', hidden: oldNotes, position: -1 });
+      }
+    }
+    const { objects, creatures, discoveries, notes, ...savedRoom } = room;
+    return {
+      ...savedRoom,
+      description: String(room.description ?? ''),
+      descriptionHtml: String(room.descriptionHtml ?? ''),
+      keys,
+    };
+  });
+  delete parsed.premise;
   return parsed;
 }
 
 export function saveDungeon(dungeon, storage = globalThis.localStorage) {
   storage.setItem(STORAGE_KEY, JSON.stringify(dungeon));
+}
+
+export function reconcileRoomKeys(room, nextDescription, keyRanges = {}) {
+  const retained = [];
+  for (const key of room.keys) {
+    const range = keyRanges[key.id];
+    if (range) {
+      const label = range.label.trim();
+      if (!label) continue;
+      key.label = label;
+      key.position = range.position + range.label.indexOf(label);
+      key.anchored = true;
+      retained.push(key);
+    } else if (!key.anchored) {
+      retained.push(key);
+    }
+  }
+  room.keys = retained;
+  room.description = nextDescription;
 }
 
 export function markdownEscape(value) {
@@ -126,7 +175,7 @@ function exportMapSvg(dungeon) {
   const nodes = dungeon.rooms.map((room) => {
     const p = position(room);
     const name = room.name || `Room ${room.number}`;
-    const keyed = room.description.trim() || room.objects.trim() || room.creatures.trim();
+    const keyed = room.description.trim() || room.keys?.length;
     return `<g transform="translate(${p.x} ${p.y})" role="img" aria-label="${escapeSvg(`Room ${room.number}: ${name}`)}">
   <title>${escapeSvg(`Room ${room.number}: ${name}`)}</title>
   <rect width="${MAP_ROOM_WIDTH}" height="${MAP_ROOM_HEIGHT}" rx="12" fill="#fffefa" stroke="#dcded3" stroke-width="1.2"/>
@@ -150,18 +199,79 @@ function exportMapSvg(dungeon) {
 </svg>`;
 }
 
-function listSection(title, content) {
-  const items = String(content ?? '')
-    .split('\n')
-    .map((item) => item.trim())
-    .filter(Boolean);
-  if (!items.length) return '';
-  return `\n**${title}**\n\n${items.map((item) => `- ${markdownEscape(item)}`).join('\n')}\n`;
+function decodeHtmlEntities(value) {
+  return value.replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => ({
+    '&amp;': '&',
+    '&lt;': '<',
+    '&gt;': '>',
+    '&quot;': '"',
+    '&#39;': "'",
+  })[entity]);
+}
+
+function descriptionTextEscape(value) {
+  return String(value)
+    .replaceAll('\\', '\\\\')
+    .replaceAll('|', '\\|')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('*', '\\*')
+    .replaceAll('\n', '<br>\n');
+}
+
+function descriptionMarkdown(room) {
+  if (!room.descriptionHtml) return markdownEscape(String(room.description ?? '').trim());
+  const tags = String(room.descriptionHtml).matchAll(
+    /<span\b[^>]*data-key-id="[^"]+"[^>]*>|<\/span\s*>|<\/?(?:strong|b)\b[^>]*>|<\/?(?:div|p)\b[^>]*>|<br\s*\/?>|&(?:amp|lt|gt|quot|#39);|<[^>]*>|[^<]+/gi,
+  );
+  let markdown = '';
+  let boldDepth = 0;
+  let keyTermDepth = 0;
+  for (const [token] of tags) {
+    if (/^<span\b[^>]*data-key-id=/i.test(token)) {
+      if (keyTermDepth++ === 0) markdown += '**';
+    } else if (/^<\/span\s*>$/i.test(token) && keyTermDepth > 0) {
+      if (--keyTermDepth === 0) markdown += '**';
+    } else if (/^<(?:strong|b)\b/i.test(token)) {
+      if (boldDepth++ === 0) markdown += '**';
+    } else if (/^<\/(?:strong|b)\s*>/i.test(token)) {
+      if (boldDepth > 0 && --boldDepth === 0) markdown += '**';
+    } else if (/^<\/(?:div|p)\s*>/i.test(token) || /^<br\s*\/?>$/i.test(token)) {
+      markdown += '<br>\n';
+    } else if (!/^<[^>]*>$/.test(token)) {
+      const text = decodeHtmlEntities(token);
+      markdown += descriptionTextEscape(text);
+    }
+  }
+  return markdown.replace(/\n{3,}/g, '\n\n').trim().replace(/(?:<br>\s*)+$/g, '');
+}
+
+function capitalizeFirst(value) {
+  const text = String(value ?? '');
+  return text ? `${text[0].toUpperCase()}${text.slice(1)}` : text;
+}
+
+function keySection(keys) {
+  if (!Array.isArray(keys) || !keys.length) return '';
+  const ordered = [...keys].sort((a, b) => {
+    const aPosition = Number.isFinite(a.position) && a.position >= 0 ? a.position : Number.MAX_SAFE_INTEGER;
+    const bPosition = Number.isFinite(b.position) && b.position >= 0 ? b.position : Number.MAX_SAFE_INTEGER;
+    return aPosition - bPosition;
+  });
+  return `\n${ordered.map((key) => {
+    const details = String(key.details ?? '').trim();
+    const bullet = `- **${markdownEscape(capitalizeFirst(key.label))}**${details ? `: ${markdownEscape(details)}` : ''}`;
+    const hidden = (Array.isArray(key.hidden) ? key.hidden : [])
+      .map((item) => String(item ?? '').trim())
+      .filter(Boolean)
+      .map((item) => `  - ${markdownEscape(item)}`);
+    return [bullet, ...hidden].join('\n');
+  }).join('\n')}\n`;
 }
 
 export function exportMarkdown(dungeon) {
   const title = markdownEscape(dungeon.title || 'Untitled Dungeon');
-  const premise = String(dungeon.premise ?? '').trim();
   const map = `<div>\n${exportMapSvg(dungeon)}\n</div>`;
   const rooms = [...dungeon.rooms].sort((a, b) => a.number - b.number);
   const connections = new Map(dungeon.rooms.map((room) => [room.id, []]));
@@ -179,21 +289,16 @@ export function exportMarkdown(dungeon) {
     }).filter(Boolean);
 
     return [
-      `## ${room.number}. ${markdownEscape(room.name || `Room ${room.number}`)}`,
+      `## ${room.number}. ${markdownEscape(room.name || `Room ${room.number}`)}\n`,
       '',
-      String(room.description ?? '').trim() ? markdownEscape(room.description.trim()) : '_Unkeyed._',
+      descriptionMarkdown(room) || '_Unkeyed._',
       entrances.length ? `\n**Connections:** ${entrances.join('; ')}` : '',
-      listSection('Objects', room.objects),
-      listSection('Creatures', room.creatures),
-      listSection('Discoveries', room.discoveries),
-      String(room.notes ?? '').trim() ? `\n> **GM notes:** ${markdownEscape(room.notes.trim())}\n` : '',
+      keySection(room.keys),
     ].filter(Boolean).join('\n');
   });
 
   return [
     `# ${title}`,
-    '',
-    premise ? markdownEscape(premise) : '',
     '',
     '## Map',
     '',
