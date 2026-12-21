@@ -31,3 +31,7 @@ Local storage is scoped to the browser and origin. For reliable persistence whil
 npm test
 npm run build
 ```
+
+## Publish to GitHub Pages
+
+Pushing to `main` runs the [Pages workflow](.github/workflows/publish-pages.yml). It runs the tests, builds the single-file app, and publishes `dist/` to the `pages` branch. In the repository's **Settings → Pages**, select **Deploy from a branch**, then choose `pages` and `/(root)`.
