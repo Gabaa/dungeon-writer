@@ -23,6 +23,25 @@ test('Markdown exporter returns the existing document as a downloadable Markdown
   assert.equal(await file.blob.text(), exportMarkdown(dungeon));
 });
 
+test('Markdown exporter applies map, label, and Connections options', async () => {
+  const dungeon = createDungeon(1);
+  dungeon.rooms[0].name = 'Vault';
+  const file = new MarkdownExporter().export(dungeon, {
+    mapFormat: 'ascii',
+    roomLabel: 'name',
+    includeConnections: false,
+  });
+  const markdown = await file.blob.text();
+  const mapStart = markdown.indexOf('```\n') + 4;
+  const map = markdown.slice(mapStart, markdown.indexOf('\n```', mapStart));
+
+  assert.match(markdown, /```\n\s+#+/);
+  assert.match(map, /Vault/);
+  assert.doesNotMatch(map, /<svg|1\. Vault/);
+  assert.doesNotMatch(markdown, /\*\*Connections:\*\*/);
+  assert.match(renderMarkdownHtml(markdown), /<pre><code>[\s\S]*Vault/);
+});
+
 test('PDF exporter passes generated Markdown to the browser PDF renderer', async () => {
   const dungeon = createDungeon(1, 'The Vault');
   let source;
@@ -35,7 +54,23 @@ test('PDF exporter passes generated Markdown to the browser PDF renderer', async
   const file = await exporter.export(dungeon);
 
   assert.equal(source, exportMarkdown(dungeon));
-  assert.match(source, /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(source, /<svg\s+xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
   assert.equal(file.filename, 'the-vault.pdf');
   assert.equal(file.blob, expectedBlob);
+});
+
+test('PDF exporter passes the same selected Markdown options to its renderer', async () => {
+  const dungeon = createDungeon(1, 'The Vault');
+  let source;
+  const options = { mapFormat: 'ascii', roomLabel: 'number', includeConnections: false };
+  const exporter = new PdfExporter(async (markdown) => {
+    source = markdown;
+    return new Blob(['pdf'], { type: 'application/pdf' });
+  });
+
+  await exporter.export(dungeon, options);
+
+  assert.equal(source, exportMarkdown(dungeon, options));
+  assert.match(source, /```\n\s+#+/);
+  assert.doesNotMatch(source, /\*\*Connections:\*\*/);
 });

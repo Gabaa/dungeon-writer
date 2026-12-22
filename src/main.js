@@ -3,7 +3,9 @@ import {
   createDungeon,
   createRoom,
   connectionBlockerSegment,
+  DEFAULT_EXPORT_OPTIONS,
   loadDungeon,
+  loadExportOptions,
   MAP_PADDING,
   MAP_ROOM_HEIGHT,
   MAP_ROOM_WIDTH,
@@ -11,6 +13,7 @@ import {
   ROOM_SPACING_X,
   ROOM_SPACING_Y,
   saveDungeon,
+  saveExportOptions,
 } from './model.js';
 import { MarkdownExporter, PdfExporter } from './exporters.js';
 
@@ -42,6 +45,7 @@ selectedRoomId = dungeon.rooms[0]?.id ?? null;
 app.innerHTML = `
   <header class="topbar">
     <a class="brand" href="#" aria-label="Dungeon Writer home"><span class="brand-mark">D</span> dungeon writer</a>
+    <input id="dungeon-title" class="topbar-title" aria-label="Dungeon title" maxlength="100" ${hasCurrentDungeon ? '' : 'hidden'} />
     <div class="top-actions">
       <button class="button button-outline" id="new-dungeon-button" type="button" ${hasCurrentDungeon ? '' : 'hidden'}>New Dungeon</button>
       <span class="save-state" id="save-state" ${hasCurrentDungeon ? '' : 'hidden'}><span class="save-dot"></span> Saved in this browser</span>
@@ -49,8 +53,29 @@ app.innerHTML = `
       <details class="export-menu" id="export-menu" ${hasCurrentDungeon ? '' : 'hidden'}>
         <summary class="button button-quiet"><span aria-hidden="true">↓</span> Export</summary>
         <div class="export-options">
-          <button type="button" id="export-markdown">Markdown (.md)</button>
-          <button type="button" id="export-pdf">PDF (.pdf)</button>
+          <fieldset class="export-setting export-segmented-setting">
+            <legend>Map format</legend>
+            <div class="segmented-control">
+              <label><input type="radio" name="export-map-format" value="svg" /><span>SVG</span></label>
+              <label><input type="radio" name="export-map-format" value="ascii" /><span>ASCII</span></label>
+            </div>
+          </fieldset>
+          <fieldset class="export-setting export-segmented-setting">
+            <legend>Room labels</legend>
+            <div class="segmented-control segmented-control-room-label">
+              <label><input type="radio" name="export-room-label" value="number-name" /><span>Number + name</span></label>
+              <label><input type="radio" name="export-room-label" value="number" /><span>Number</span></label>
+              <label><input type="radio" name="export-room-label" value="name" /><span>Name</span></label>
+            </div>
+          </fieldset>
+          <label class="export-setting export-setting-checkbox" for="export-connections">
+            <input id="export-connections" type="checkbox" />
+            <span>Include Connections in room sections</span>
+          </label>
+          <div class="export-actions">
+            <button type="button" id="export-markdown">Markdown (.md)</button>
+            <button type="button" id="export-pdf">PDF (.pdf)</button>
+          </div>
         </div>
       </details>
     </div>
@@ -78,11 +103,6 @@ app.innerHTML = `
     <button class="text-button mode-back" id="cancel-new-dungeon" type="button" ${hasCurrentDungeon ? '' : 'hidden'}>← Back to current dungeon</button>
   </main>
   <main id="editor-screen" ${hasCurrentDungeon ? '' : 'hidden'}>
-    <section class="intro">
-      <div class="eyebrow"><span class="eyebrow-line"></span> A WORKSPACE FOR YOUR NEXT DESCENT</div>
-      <input id="dungeon-title" class="dungeon-title" aria-label="Dungeon title" maxlength="100" />
-      <p class="intro-copy">Shape the place. Give every room something worth finding.</p>
-    </section>
     <div class="workspace">
       <section class="map-panel" aria-label="Dungeon map editor">
         <div class="panel-heading">
@@ -120,7 +140,7 @@ app.innerHTML = `
         <div id="room-editor"></div>
       </aside>
     </div>
-    <footer><span>Make it strange. Make it yours.</span><span class="starter-label">Your work is stored in this browser.</span></footer>
+    <footer class="editor-footer"><span>Make it strange. Make it yours.</span><span class="starter-label">Your work is stored in this browser.</span></footer>
   </main>
   <dialog class="about-dialog" id="about-dialog" aria-labelledby="about-title">
     <div class="about-dialog-heading">
@@ -150,6 +170,9 @@ const modeScreen = document.querySelector('#mode-screen');
 const editorScreen = document.querySelector('#editor-screen');
 const newDungeonButton = document.querySelector('#new-dungeon-button');
 const exportMenu = document.querySelector('#export-menu');
+const exportMapFormats = [...document.querySelectorAll('input[name="export-map-format"]')];
+const exportRoomLabels = [...document.querySelectorAll('input[name="export-room-label"]')];
+const exportConnections = document.querySelector('#export-connections');
 
 document.querySelector('#about-button').addEventListener('click', () => aboutDialog.showModal());
 document.addEventListener('click', (event) => {
@@ -162,6 +185,34 @@ function showStatus(message, kind = '') {
   toast.className = `toast visible ${kind}`;
   clearTimeout(showStatus.timer);
   showStatus.timer = window.setTimeout(() => toast.classList.remove('visible'), 3500);
+}
+
+let exportOptions;
+try {
+  exportOptions = loadExportOptions();
+} catch (error) {
+  exportOptions = { ...DEFAULT_EXPORT_OPTIONS };
+  showStatus(`Couldn't load export preferences: ${error.message}`, 'error');
+}
+for (const option of exportMapFormats) option.checked = option.value === exportOptions.mapFormat;
+for (const option of exportRoomLabels) option.checked = option.value === exportOptions.roomLabel;
+exportConnections.checked = exportOptions.includeConnections;
+
+function updateExportOptions() {
+  exportOptions = {
+    mapFormat: exportMapFormats.find((option) => option.checked).value,
+    roomLabel: exportRoomLabels.find((option) => option.checked).value,
+    includeConnections: exportConnections.checked,
+  };
+  try {
+    saveExportOptions(exportOptions);
+  } catch (error) {
+    showStatus(`Couldn't save export preferences: ${error.message}`, 'error');
+  }
+}
+
+for (const control of [...exportMapFormats, ...exportRoomLabels, exportConnections]) {
+  control.addEventListener('change', updateExportOptions);
 }
 
 function persist() {
@@ -533,6 +584,7 @@ function hasAuthoredContent() {
 function showModeScreen() {
   modeScreen.hidden = false;
   editorScreen.hidden = true;
+  titleInput.hidden = true;
   status.hidden = true;
   exportMenu.hidden = true;
   newDungeonButton.hidden = true;
@@ -542,6 +594,7 @@ function showModeScreen() {
 function showEditorScreen() {
   modeScreen.hidden = true;
   editorScreen.hidden = false;
+  titleInput.hidden = false;
   status.hidden = false;
   exportMenu.hidden = false;
   newDungeonButton.hidden = false;
@@ -897,7 +950,7 @@ document.querySelector('#export-pdf').addEventListener('click', () => exportFile
 async function exportFile(format) {
   try {
     if (format === 'markdown') {
-      const file = exporters.markdown.export(dungeon);
+      const file = exporters.markdown.export(dungeon, exportOptions);
       if ('showSaveFilePicker' in window) {
         const handle = await window.showSaveFilePicker({
           suggestedName: file.filename,
@@ -914,7 +967,7 @@ async function exportFile(format) {
       return;
     }
 
-    const file = await exporters.pdf.export(dungeon);
+    const file = await exporters.pdf.export(dungeon, exportOptions);
     downloadFile(file.blob, file.filename);
     showStatus('PDF downloaded.');
   } catch (error) {

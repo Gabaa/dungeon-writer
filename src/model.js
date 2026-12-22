@@ -1,4 +1,10 @@
 export const STORAGE_KEY = 'dungeon-writer.project.v1';
+export const EXPORT_OPTIONS_STORAGE_KEY = 'dungeon-writer.export-options.v1';
+export const DEFAULT_EXPORT_OPTIONS = Object.freeze({
+  mapFormat: 'svg',
+  roomLabel: 'number-name',
+  includeConnections: true,
+});
 export const ROOM_SPACING_X = 164;
 export const ROOM_SPACING_Y = 132;
 export const MAP_ROOM_WIDTH = 128;
@@ -117,6 +123,38 @@ export function saveDungeon(dungeon, storage = globalThis.localStorage) {
   storage.setItem(STORAGE_KEY, JSON.stringify(dungeon));
 }
 
+export function normalizeExportOptions(options = {}) {
+  if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    throw new Error('Export settings must be an object.');
+  }
+  const normalized = {
+    mapFormat: options.mapFormat === undefined ? DEFAULT_EXPORT_OPTIONS.mapFormat : options.mapFormat,
+    roomLabel: options.roomLabel === undefined ? DEFAULT_EXPORT_OPTIONS.roomLabel : options.roomLabel,
+    includeConnections: options.includeConnections === undefined
+      ? DEFAULT_EXPORT_OPTIONS.includeConnections
+      : options.includeConnections,
+  };
+  if (!['svg', 'ascii'].includes(normalized.mapFormat)) throw new Error('The map format must be SVG or ASCII.');
+  if (!['number-name', 'number', 'name'].includes(normalized.roomLabel)) {
+    throw new Error('The room label setting is invalid.');
+  }
+  if (typeof normalized.includeConnections !== 'boolean') {
+    throw new Error('The Connections setting must be on or off.');
+  }
+  return normalized;
+}
+
+export function loadExportOptions(storage = globalThis.localStorage) {
+  const saved = storage.getItem(EXPORT_OPTIONS_STORAGE_KEY);
+  return saved === null ? { ...DEFAULT_EXPORT_OPTIONS } : normalizeExportOptions(JSON.parse(saved));
+}
+
+export function saveExportOptions(options, storage = globalThis.localStorage) {
+  const normalized = normalizeExportOptions(options);
+  storage.setItem(EXPORT_OPTIONS_STORAGE_KEY, JSON.stringify(normalized));
+  return normalized;
+}
+
 export function reconcileRoomKeys(room, nextDescription, keyRanges = {}) {
   const retained = [];
   for (const key of room.keys) {
@@ -146,10 +184,6 @@ function escapeSvg(value) {
   })[char]);
 }
 
-function truncate(text, max) {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
-
 export function connectionBlockerSegment(x1, y1, x2, y2, length = 14) {
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -168,72 +202,356 @@ export function connectionBlockerSegment(x1, y1, x2, y2, length = 14) {
   };
 }
 
-function exportMapSvg(dungeon) {
-  if (!dungeon.rooms.length) {
-    return `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Dungeon room layout" viewBox="0 0 640 330" width="640" height="330">
-  <title>Dungeon room layout</title>
-  <text x="320" y="165" text-anchor="middle" fill="#77786e" font-family="sans-serif" font-size="14">No rooms yet.</text>
-</svg>`;
+function roomMapLabel(room, roomLabel) {
+  const name = String(room.name || `Room ${room.number}`);
+  if (roomLabel === 'number') return String(room.number);
+  if (roomLabel === 'name') return name;
+  return `${room.number}. ${name}`;
+}
+
+function wrapMapLabel(label, maxLength = 24) {
+  const lines = [];
+  for (const paragraph of String(label).split(/\r?\n/)) {
+    const words = paragraph.split(/\s+/).filter(Boolean);
+    if (!words.length) {
+      lines.push('');
+      continue;
+    }
+    let line = '';
+    for (const word of words) {
+      let remaining = word;
+      while (remaining.length) {
+        const available = maxLength - line.length - (line ? 1 : 0);
+        if (remaining.length <= available) {
+          line += `${line ? ' ' : ''}${remaining}`;
+          remaining = '';
+        } else if (line) {
+          lines.push(line);
+          line = '';
+        } else {
+          lines.push(remaining.slice(0, maxLength));
+          remaining = remaining.slice(maxLength);
+        }
+      }
+    }
+    if (line) lines.push(line);
+  }
+  return lines.length ? lines : [''];
+}
+
+function mapLayout(dungeon, options, format) {
+  const svg = format === 'svg';
+  const horizontalGap = svg ? 64 : 8;
+  const verticalGap = svg ? 40 : 4;
+  const stackGap = svg ? 12 : 2;
+  const padding = svg ? 36 : 0;
+  const nodes = dungeon.rooms.map((room) => {
+    const lines = wrapMapLabel(roomMapLabel(room, options.roomLabel));
+    const maxLineLength = Math.max(...lines.map((line) => line.length));
+    const asciiWidth = Math.max(7, maxLineLength + 4);
+    return {
+      room,
+      lines,
+      col: 0,
+      row: 0,
+      width: svg ? Math.max(116, maxLineLength * 8 + 28) : asciiWidth + (asciiWidth % 2 === 0 ? 1 : 0),
+      height: svg ? Math.max(50, lines.length * 17 + 20) : lines.length + 4,
+    };
+  });
+  if (!nodes.length) {
+    return {
+      nodes,
+      width: svg ? 640 : 0,
+      height: svg ? 330 : 0,
+    };
   }
 
-  const minX = Math.min(...dungeon.rooms.map((room) => room.x));
-  const minY = Math.min(...dungeon.rooms.map((room) => room.y));
-  const maxX = Math.max(...dungeon.rooms.map((room) => room.x));
-  const maxY = Math.max(...dungeon.rooms.map((room) => room.y));
-  const offsetX = MAP_PADDING - minX;
-  const offsetY = MAP_PADDING - minY;
-  const width = Math.max(500, maxX - minX + MAP_ROOM_WIDTH + MAP_PADDING * 2);
-  const height = Math.max(290, maxY - minY + MAP_ROOM_HEIGHT + MAP_PADDING * 2);
-  const position = (room) => ({ x: room.x + offsetX, y: room.y + offsetY });
+  const minX = Math.min(...nodes.map(({ room }) => Number(room.x) || 0));
+  const minY = Math.min(...nodes.map(({ room }) => Number(room.y) || 0));
+  for (const node of nodes) {
+    node.col = Math.round(((Number(node.room.x) || 0) - minX) / ROOM_SPACING_X);
+    node.row = Math.round(((Number(node.room.y) || 0) - minY) / ROOM_SPACING_Y);
+  }
+  nodes.sort((a, b) => a.row - b.row || a.col - b.col ||
+    a.room.number - b.room.number || String(a.room.id).localeCompare(String(b.room.id)));
 
+  const cols = [...new Set(nodes.map(({ col }) => col))].sort((a, b) => a - b);
+  const rows = [...new Set(nodes.map(({ row }) => row))].sort((a, b) => a - b);
+  const columnWidths = new Map(cols.map((col) => [
+    col,
+    Math.max(...nodes.filter((node) => node.col === col).map(({ width }) => width)),
+  ]));
+  const rowHeights = new Map(rows.map((row) => {
+    const cells = new Map();
+    for (const node of nodes.filter((item) => item.row === row)) {
+      if (!cells.has(node.col)) cells.set(node.col, []);
+      cells.get(node.col).push(node);
+    }
+    const maxCellHeight = Math.max(...[...cells.values()].map((cell) =>
+      cell.reduce((height, node) => height + node.height, 0) + stackGap * (cell.length - 1),
+    ));
+    return [row, maxCellHeight];
+  }));
+  const columnOffsets = new Map();
+  const rowOffsets = new Map();
+  let x = padding;
+  for (const col of cols) {
+    columnOffsets.set(col, x);
+    x += columnWidths.get(col) + horizontalGap;
+  }
+  let y = padding;
+  for (const row of rows) {
+    rowOffsets.set(row, y);
+    y += rowHeights.get(row) + verticalGap;
+  }
+  for (const node of nodes) {
+    const cell = nodes.filter((item) => item.row === node.row && item.col === node.col);
+    const cellHeight = cell.reduce((height, item) => height + item.height, 0) + stackGap * (cell.length - 1);
+    const cellTop = rowOffsets.get(node.row) + (rowHeights.get(node.row) - cellHeight) / 2;
+    const index = cell.indexOf(node);
+    node.x = Math.floor(columnOffsets.get(node.col) + (columnWidths.get(node.col) - node.width) / 2);
+    node.y = Math.floor(cellTop + cell.slice(0, index).reduce((height, item) => height + item.height + stackGap, 0));
+  }
+
+  return {
+    nodes,
+    width: Math.max(svg ? 500 : 0, x - horizontalGap + padding),
+    height: Math.max(svg ? 290 : 0, y - verticalGap + padding),
+  };
+}
+
+function exportMapSvg(dungeon, options) {
+  if (!dungeon.rooms.length) {
+    return [
+      '<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Dungeon room layout" viewBox="0 0 640 330" width="640" height="330">',
+      '  <title>Dungeon room layout</title>',
+      '  <text x="320" y="165" text-anchor="middle" fill="#77786e" font-family="sans-serif" font-size="14">',
+      '    No rooms yet.',
+      '  </text>',
+      '</svg>',
+    ].join('\n');
+  }
+
+  const layout = mapLayout(dungeon, options, 'svg');
+  const nodeById = new Map(layout.nodes.map((node) => [node.room.id, node]));
   const edges = dungeon.connections.map((link) => {
-    const from = dungeon.rooms.find((room) => room.id === link.from);
-    const to = dungeon.rooms.find((room) => room.id === link.to);
+    const from = nodeById.get(link.from);
+    const to = nodeById.get(link.to);
     if (!from || !to) return '';
-    const a = position(from);
-    const b = position(to);
     const statuses = [
       link.hidden ? 'hidden' : '',
       link.blocked ? 'blocked' : '',
     ].filter(Boolean);
-    const label = `${from.name} to ${to.name}${statuses.length ? `, ${statuses.join(', ')}` : ''}`;
-    const x1 = a.x + MAP_ROOM_WIDTH / 2;
-    const y1 = a.y + MAP_ROOM_HEIGHT / 2;
-    const x2 = b.x + MAP_ROOM_WIDTH / 2;
-    const y2 = b.y + MAP_ROOM_HEIGHT / 2;
+    const fromName = from.room.name || `Room ${from.room.number}`;
+    const toName = to.room.name || `Room ${to.room.number}`;
+    const label = `${fromName} to ${toName}${statuses.length ? `, ${statuses.join(', ')}` : ''}`;
+    const x1 = from.x + from.width / 2;
+    const y1 = from.y + from.height / 2;
+    const x2 = to.x + to.width / 2;
+    const y2 = to.y + to.height / 2;
     const blocker = link.blocked ? connectionBlockerSegment(x1, y1, x2, y2) : null;
-    return `<g role="img" aria-label="${escapeSvg(label)}">
-  <title>${escapeSvg(label)}</title>
-  <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#c8c9bc" stroke-width="2"${link.hidden ? ' stroke-dasharray="4 5"' : ''}/>
-  ${blocker ? `<line x1="${blocker.x1}" y1="${blocker.y1}" x2="${blocker.x2}" y2="${blocker.y2}" stroke="#c8c9bc" stroke-width="2"/>` : ''}
-</g>`;
-  }).join('');
+    return [
+      `  <g role="img" aria-label="${escapeSvg(label)}">`,
+      `    <title>${escapeSvg(label)}</title>`,
+      '    <line',
+      `      x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"`,
+      `      stroke="#77786e" stroke-width="2"${link.hidden ? ' stroke-dasharray="5 5"' : ''}`,
+      '    />',
+      ...(blocker ? [
+        '    <line',
+        `      x1="${blocker.x1}" y1="${blocker.y1}" x2="${blocker.x2}" y2="${blocker.y2}"`,
+        '      stroke="#77786e" stroke-width="2"',
+        '    />',
+      ] : []),
+      '  </g>',
+    ].join('\n');
+  }).join('\n');
 
-  const nodes = dungeon.rooms.map((room) => {
-    const p = position(room);
-    const name = room.name || `Room ${room.number}`;
-    const keyed = room.description.trim() || room.keys?.length;
-    return `<g transform="translate(${p.x} ${p.y})" role="img" aria-label="${escapeSvg(`Room ${room.number}: ${name}`)}">
-  <title>${escapeSvg(`Room ${room.number}: ${name}`)}</title>
-  <rect width="${MAP_ROOM_WIDTH}" height="${MAP_ROOM_HEIGHT}" rx="12" fill="#fffefa" stroke="#dcded3" stroke-width="1.2"/>
-  <circle cx="23" cy="24" r="13" fill="#edece4"/>
-  <text x="23" y="28" text-anchor="middle" font-family="monospace" font-size="10" fill="#77786e">${escapeSvg(room.number)}</text>
-  <text x="45" y="27" font-family="sans-serif" font-size="11" font-weight="600" fill="#33372f">${escapeSvg(truncate(name, 13))}</text>
-  <text x="15" y="53" font-family="monospace" font-size="7" letter-spacing=".8" fill="#aaa99c">${keyed ? 'KEYED' : 'UNKEYED'}</text>
-  <circle cx="111" cy="53" r="3" fill="#d4d1c5"/>
-</g>`;
-  }).join('');
+  const nodes = layout.nodes.map((node) => {
+    const labelStart = (node.height - (node.lines.length - 1) * 17) / 2 + 5;
+    const name = node.room.name || `Room ${node.room.number}`;
+    return [
+      `  <g transform="translate(${node.x} ${node.y})" role="img" aria-label="${escapeSvg(`Room ${node.room.number}: ${name}`)}">`,
+      `    <title>${escapeSvg(`Room ${node.room.number}: ${name}`)}</title>`,
+      `    <rect width="${node.width}" height="${node.height}" rx="5" fill="#fffefa" stroke="#77786e" stroke-width="1.2"/>`,
+      `    <text x="${node.width / 2}" y="${labelStart}" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#242923">`,
+      ...node.lines.map((line, index) =>
+        `      <tspan x="${node.width / 2}" dy="${index ? 17 : 0}">${escapeSvg(line)}</tspan>`,
+      ),
+      '    </text>',
+      '  </g>',
+    ].join('\n');
+  }).join('\n');
 
-  const grid = Array.from({ length: 10 }, (_, i) =>
-    `<circle cx="${(i % 5) * 90 + 28}" cy="${Math.floor(i / 5) * 90 + 30}" r="1"/>`,
-  ).join('');
+  return [
+    '<svg',
+    '  xmlns="http://www.w3.org/2000/svg"',
+    '  role="img" aria-label="Dungeon room layout"',
+    `  viewBox="0 0 ${layout.width} ${layout.height}"`,
+    `  width="${layout.width}" height="${layout.height}"`,
+    '  style="display:block;max-width:100%;height:auto"',
+    '>',
+    `  <title>${escapeSvg(dungeon.title || 'Dungeon')} map</title>`,
+    ...(edges ? [edges] : []),
+    nodes,
+    '</svg>',
+  ].join('\n');
+}
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Dungeon room layout" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" style="display:block;max-width:100%;height:auto">
-  <title>${escapeSvg(dungeon.title || 'Dungeon')} map</title>
-  <g fill="#e7e5dc">${grid}</g>
-  ${edges}
-  ${nodes}
-</svg>`;
+function asciiPorts(node, offset) {
+  const middleX = node.x + offset + Math.floor(node.width / 2);
+  const upperY = node.y + offset + 1;
+  const lowerY = node.y + offset + node.lines.length + 2;
+  const leftX = node.x + offset;
+  const rightX = node.x + offset + node.width - 1;
+  const topY = node.y + offset;
+  const bottomY = node.y + offset + node.height - 1;
+  return [
+    { x: middleX, y: topY },
+    { x: middleX, y: bottomY },
+    { x: leftX, y: upperY },
+    { x: leftX, y: lowerY },
+    { x: rightX, y: upperY },
+    { x: rightX, y: lowerY },
+  ];
+}
+
+function findAsciiPath(starts, targets, width, height, blocked, occupied, avoidOccupied) {
+  const size = width * height;
+  const previous = new Int32Array(size);
+  previous.fill(-2);
+  const queue = new Int32Array(size);
+  const targetSet = new Set(targets.map(({ x, y }) => y * width + x));
+  let readIndex = 0;
+  let writeIndex = 0;
+  for (const { x, y } of starts) {
+    const start = y * width + x;
+    if (previous[start] !== -2) continue;
+    previous[start] = -1;
+    queue[writeIndex++] = start;
+  }
+
+  while (readIndex < writeIndex) {
+    const current = queue[readIndex++];
+    if (targetSet.has(current)) {
+      const path = [];
+      for (let point = current; point !== -1; point = previous[point]) {
+        path.push(point);
+      }
+      return path.reverse();
+    }
+    const x = current % width;
+    const y = Math.floor(current / width);
+    for (const [nextX, nextY] of [[x + 1, y], [x, y + 1], [x - 1, y], [x, y - 1]]) {
+      if (nextX < 0 || nextX >= width || nextY < 0 || nextY >= height) continue;
+      const next = nextY * width + nextX;
+      if (previous[next] !== -2 || (blocked.has(next) && !targetSet.has(next))) continue;
+      if (avoidOccupied && occupied.has(next) && !targetSet.has(next)) continue;
+      previous[next] = current;
+      queue[writeIndex++] = next;
+    }
+  }
+  return null;
+}
+
+function exportMapAscii(dungeon, options) {
+  const layout = mapLayout(dungeon, options, 'ascii');
+  if (!layout.nodes.length) return 'No rooms yet.';
+
+  const margin = 3;
+  const width = layout.width + margin * 2;
+  const height = layout.height + margin * 2;
+  const canvas = Array.from({ length: height }, () => Array(width).fill(' '));
+  const blocked = new Set();
+  const nodes = new Map(layout.nodes.map((node) => [node.room.id, node]));
+
+  for (const node of layout.nodes) {
+    const left = node.x + margin;
+    const top = node.y + margin;
+    const right = left + node.width - 1;
+    const bottom = top + node.height - 1;
+    for (let y = top; y <= bottom; y += 1) {
+      for (let x = left; x <= right; x += 1) blocked.add(y * width + x);
+    }
+    canvas[top][left] = '#';
+    canvas[top][right] = '#';
+    canvas[bottom][left] = '#';
+    canvas[bottom][right] = '#';
+    for (let x = left + 1; x < right; x += 1) {
+      canvas[top][x] = '#';
+      canvas[bottom][x] = '#';
+    }
+    for (let y = top + 1; y < bottom; y += 1) {
+      canvas[y][left] = '#';
+      canvas[y][right] = '#';
+    }
+    node.lines.forEach((line, index) => {
+      const row = top + 2 + index;
+      const labelLeft = options.roomLabel === 'number'
+        ? left + 1 + Math.floor((node.width - 2 - line.length) / 2)
+        : left + 2;
+      for (let offset = 0; offset < line.length; offset += 1) {
+        canvas[row][labelLeft + offset] = line[offset];
+      }
+    });
+  }
+
+  const occupied = new Set();
+  const paths = [];
+  for (const link of dungeon.connections) {
+    const from = nodes.get(link.from);
+    const to = nodes.get(link.to);
+    if (!from || !to || from === to) continue;
+    const starts = asciiPorts(from, margin);
+    const targets = asciiPorts(to, margin);
+    const path = findAsciiPath(starts, targets, width, height, blocked, occupied, true) ??
+      findAsciiPath(starts, targets, width, height, blocked, occupied, false);
+    if (!path) throw new Error(`Could not route the connection between rooms ${from.room.number} and ${to.room.number}.`);
+    path.forEach((point) => occupied.add(point));
+    paths.push({ link, path });
+  }
+
+  const edgeCells = new Map();
+  const blockedPoints = new Set();
+  for (const { link, path } of paths) {
+    path.forEach((point, index) => {
+      const directions = new Set();
+      const x = point % width;
+      const y = Math.floor(point / width);
+      for (const neighborIndex of [index - 1, index + 1]) {
+        if (neighborIndex < 0 || neighborIndex >= path.length) continue;
+        const neighbor = path[neighborIndex];
+        const neighborX = neighbor % width;
+        const neighborY = Math.floor(neighbor / width);
+        directions.add(neighborX === x ? (neighborY < y ? 'up' : 'down') : (neighborX < x ? 'left' : 'right'));
+      }
+      const edgeCell = edgeCells.get(point) ?? { directions: new Set(), onlyHidden: true };
+      directions.forEach((direction) => edgeCell.directions.add(direction));
+      edgeCell.onlyHidden &&= Boolean(link.hidden);
+      edgeCells.set(point, edgeCell);
+    });
+    if (link.blocked) blockedPoints.add(path[Math.floor(path.length / 2)]);
+  }
+  for (const [point, edgeCell] of edgeCells) {
+    const x = point % width;
+    const y = Math.floor(point / width);
+    if (blockedPoints.has(point)) {
+      canvas[y][x] = 'X';
+      continue;
+    }
+    const horizontal = edgeCell.directions.has('left') || edgeCell.directions.has('right');
+    const vertical = edgeCell.directions.has('up') || edgeCell.directions.has('down');
+    canvas[y][x] = horizontal && vertical
+      ? '+'
+      : horizontal
+        ? (edgeCell.onlyHidden ? '.' : '-')
+        : (edgeCell.onlyHidden ? ':' : '|');
+  }
+
+  const lines = canvas.map((row) => row.join('').replace(/\s+$/g, ''));
+  while (lines.length && !lines[0]) lines.shift();
+  while (lines.length && !lines.at(-1)) lines.pop();
+  return lines.join('\n');
 }
 
 function decodeHtmlEntities(value) {
@@ -307,9 +625,17 @@ function keySection(keys) {
   }).join('\n')}\n`;
 }
 
-export function exportMarkdown(dungeon) {
+export function exportMarkdown(dungeon, exportOptions) {
+  const options = normalizeExportOptions(exportOptions);
   const title = markdownEscape(dungeon.title || 'Untitled Dungeon');
-  const map = `<div>\n${exportMapSvg(dungeon)}\n</div>`;
+  const map = options.mapFormat === 'svg'
+    ? `<div>\n${exportMapSvg(dungeon, options)}\n</div>`
+    : (() => {
+      const ascii = exportMapAscii(dungeon, options);
+      const longestBacktickRun = Math.max(0, ...[...ascii.matchAll(/`+/g)].map(([run]) => run.length));
+      const fence = '`'.repeat(Math.max(3, longestBacktickRun + 1));
+      return `${fence}\n${ascii}\n${fence}`;
+    })();
   const rooms = [...dungeon.rooms].sort((a, b) => a.number - b.number);
   const connections = new Map(dungeon.rooms.map((room) => [room.id, []]));
   for (const link of dungeon.connections) {
@@ -333,7 +659,7 @@ export function exportMarkdown(dungeon) {
       `## ${room.number}. ${markdownEscape(room.name || `Room ${room.number}`)}\n`,
       '',
       descriptionMarkdown(room) || '_Unkeyed._',
-      entrances.length ? `\n**Connections:** ${entrances.join('; ')}` : '',
+      options.includeConnections && entrances.length ? `\n**Connections:** ${entrances.join('; ')}` : '',
       keySection(room.keys),
     ].filter(Boolean).join('\n').trimEnd();
   });

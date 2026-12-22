@@ -28,10 +28,10 @@ export function renderMarkdownHtml(markdown) {
 }
 
 export class MarkdownExporter {
-  export(dungeon) {
+  export(dungeon, options) {
     return {
       filename: exportFilename(dungeon, 'md'),
-      blob: new Blob([exportMarkdown(dungeon)], { type: 'text/markdown;charset=utf-8' }),
+      blob: new Blob([exportMarkdown(dungeon, options)], { type: 'text/markdown;charset=utf-8' }),
     };
   }
 }
@@ -88,6 +88,18 @@ function groupRoomSections(documentNode) {
   }
 }
 
+function fitPreformattedBlocks(documentNode) {
+  for (const block of documentNode.querySelectorAll('pre')) {
+    const availableWidth = block.clientWidth;
+    const contentWidth = block.scrollWidth;
+    if (!availableWidth || contentWidth <= availableWidth) continue;
+
+    const fontSize = Number.parseFloat(getComputedStyle(block).fontSize);
+    if (!Number.isFinite(fontSize)) continue;
+    block.style.fontSize = `${Math.max(4, fontSize * availableWidth / contentWidth)}px`;
+  }
+}
+
 async function renderMarkdownPdf(markdown) {
   const [{ default: DOMPurify }, { default: html2pdf }] = await Promise.all([
     import('dompurify'),
@@ -102,6 +114,7 @@ async function renderMarkdownPdf(markdown) {
   groupRoomSections(documentNode);
   await Promise.all([...documentNode.querySelectorAll('svg')].map(rasterizeSvg));
   document.body.append(documentNode);
+  fitPreformattedBlocks(documentNode);
 
   try {
     return await html2pdf()
@@ -127,8 +140,8 @@ export class PdfExporter {
     this.renderPdf = renderPdf;
   }
 
-  async export(dungeon) {
-    const markdown = exportMarkdown(dungeon);
+  async export(dungeon, options) {
+    const markdown = exportMarkdown(dungeon, options);
     return {
       filename: exportFilename(dungeon, 'pdf'),
       blob: await this.renderPdf(markdown),
