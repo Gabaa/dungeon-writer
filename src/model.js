@@ -335,7 +335,7 @@ export function exportMarkdown(dungeon) {
       descriptionMarkdown(room) || '_Unkeyed._',
       entrances.length ? `\n**Connections:** ${entrances.join('; ')}` : '',
       keySection(room.keys),
-    ].filter(Boolean).join('\n');
+    ].filter(Boolean).join('\n').trimEnd();
   });
 
   return [
@@ -345,7 +345,7 @@ export function exportMarkdown(dungeon) {
     '',
     map,
     '',
-    ...roomSections,
+    roomSections.join('\n\n'),
     '',
   ].filter((line, index, all) => !(line === '' && all[index - 1] === '')).join('\n');
 }

@@ -36,6 +36,34 @@ button { cursor: pointer; }
 .button-quiet { background: var(--green); color: white; }
 .button-quiet:hover { background: #344a36; }
 .button-quiet span { font-size: 16px; vertical-align: -1px; margin-right: 5px; }
+.export-menu { position: relative; }
+.export-menu > summary { cursor: pointer; list-style: none; }
+.export-menu > summary::-webkit-details-marker { display: none; }
+.export-menu > summary:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+.export-options {
+  position: absolute; z-index: 10; top: calc(100% + 6px); right: 0; min-width: 150px;
+  padding: 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper);
+  box-shadow: 0 8px 24px rgba(49, 45, 32, .12);
+}
+.export-options button {
+  display: block; width: 100%; padding: 9px 10px; border: 0; border-radius: 5px;
+  color: var(--ink); background: transparent; font-size: 11px; text-align: left;
+}
+.export-options button:hover, .export-options button:focus-visible { background: var(--green-soft); }
+.pdf-export-document {
+  display: block; width: 100%; padding: 48px;
+  color: #242923; background: #fffefa; font: 14px/1.6 "Avenir Next", Avenir, sans-serif;
+}
+.pdf-export-document h1, .pdf-export-document h2, .pdf-export-document h3 {
+  color: #242923; font-family: Georgia, serif; break-after: avoid;
+}
+.pdf-export-document h1 { font-size: 30px; }
+.pdf-export-document h2 { margin-top: 28px; font-size: 21px; }
+.pdf-export-document svg, .pdf-export-document .pdf-map-image { display: block; max-width: 100%; height: auto; }
+.pdf-export-document p, .pdf-export-document li, .pdf-export-document .pdf-room, .pdf-export-document .pdf-map-image {
+  break-inside: avoid; page-break-inside: avoid;
+}
+.pdf-export-document a { color: #435b45; }
 main { max-width: 1220px; padding: 0 34px; margin: auto; }
 main[hidden] { display: none; }
 .mode-intro { padding: 52px 0 30px; }

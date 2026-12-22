@@ -3,7 +3,6 @@ import {
   createDungeon,
   createRoom,
   connectionBlockerSegment,
-  exportMarkdown,
   loadDungeon,
   MAP_PADDING,
   MAP_ROOM_HEIGHT,
@@ -13,6 +12,7 @@ import {
   ROOM_SPACING_Y,
   saveDungeon,
 } from './model.js';
+import { MarkdownExporter, PdfExporter } from './exporters.js';
 
 const app = document.querySelector('#app');
 
@@ -24,6 +24,10 @@ let connectMode = false;
 let connectFromId = null;
 let saveTimer;
 const descriptionHistory = new Map();
+const exporters = {
+  markdown: new MarkdownExporter(),
+  pdf: new PdfExporter(),
+};
 
 try {
   const savedDungeon = loadDungeon();
@@ -42,7 +46,13 @@ app.innerHTML = `
       <button class="button button-outline" id="new-dungeon-button" type="button" ${hasCurrentDungeon ? '' : 'hidden'}>New Dungeon</button>
       <span class="save-state" id="save-state" ${hasCurrentDungeon ? '' : 'hidden'}><span class="save-dot"></span> Saved in this browser</span>
       <button class="about-button" id="about-button" type="button">About</button>
-      <button class="button button-quiet" id="export-button" type="button" ${hasCurrentDungeon ? '' : 'hidden'}><span aria-hidden="true">↓</span> Export Markdown</button>
+      <details class="export-menu" id="export-menu" ${hasCurrentDungeon ? '' : 'hidden'}>
+        <summary class="button button-quiet"><span aria-hidden="true">↓</span> Export</summary>
+        <div class="export-options">
+          <button type="button" id="export-markdown">Markdown (.md)</button>
+          <button type="button" id="export-pdf">PDF (.pdf)</button>
+        </div>
+      </details>
     </div>
   </header>
   <main id="mode-screen" ${hasCurrentDungeon ? 'hidden' : ''}>
@@ -139,9 +149,12 @@ const aboutDialog = document.querySelector('#about-dialog');
 const modeScreen = document.querySelector('#mode-screen');
 const editorScreen = document.querySelector('#editor-screen');
 const newDungeonButton = document.querySelector('#new-dungeon-button');
-const exportButton = document.querySelector('#export-button');
+const exportMenu = document.querySelector('#export-menu');
 
 document.querySelector('#about-button').addEventListener('click', () => aboutDialog.showModal());
+document.addEventListener('click', (event) => {
+  if (exportMenu.open && !exportMenu.contains(event.target)) exportMenu.open = false;
+});
 
 function showStatus(message, kind = '') {
   const toast = document.querySelector('#toast');
@@ -521,7 +534,7 @@ function showModeScreen() {
   modeScreen.hidden = false;
   editorScreen.hidden = true;
   status.hidden = true;
-  exportButton.hidden = true;
+  exportMenu.hidden = true;
   newDungeonButton.hidden = true;
   document.querySelector('#cancel-new-dungeon').hidden = !hasCurrentDungeon;
 }
@@ -530,7 +543,7 @@ function showEditorScreen() {
   modeScreen.hidden = true;
   editorScreen.hidden = false;
   status.hidden = false;
-  exportButton.hidden = false;
+  exportMenu.hidden = false;
   newDungeonButton.hidden = false;
   render();
 }
@@ -878,31 +891,42 @@ map.addEventListener('pointerup', () => {
 });
 map.addEventListener('pointercancel', () => { drag = null; });
 
-document.querySelector('#export-button').addEventListener('click', async () => {
-  const text = exportMarkdown(dungeon);
-  const filename = `${(dungeon.title || 'dungeon').trim().replace(/[^a-z0-9-_]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'dungeon'}.md`;
+document.querySelector('#export-markdown').addEventListener('click', () => exportFile('markdown'));
+document.querySelector('#export-pdf').addEventListener('click', () => exportFile('pdf'));
+
+async function exportFile(format) {
   try {
-    if ('showSaveFilePicker' in window) {
-      const handle = await window.showSaveFilePicker({
-        suggestedName: filename,
-        types: [{ description: 'Markdown file', accept: { 'text/markdown': ['.md'] } }],
-      });
-      const writable = await handle.createWritable();
-      await writable.write(text);
-      await writable.close();
-      showStatus('Markdown saved to your chosen location.');
+    if (format === 'markdown') {
+      const file = exporters.markdown.export(dungeon);
+      if ('showSaveFilePicker' in window) {
+        const handle = await window.showSaveFilePicker({
+          suggestedName: file.filename,
+          types: [{ description: 'Markdown file', accept: { 'text/markdown': ['.md'] } }],
+        });
+        const writable = await handle.createWritable();
+        await writable.write(file.blob);
+        await writable.close();
+        showStatus('Markdown saved to your chosen location.');
+        return;
+      }
+      downloadFile(file.blob, file.filename);
+      showStatus('Markdown downloaded.');
       return;
     }
-    downloadMarkdown(text, filename);
-    showStatus('Markdown downloaded.');
+
+    const file = await exporters.pdf.export(dungeon);
+    downloadFile(file.blob, file.filename);
+    showStatus('PDF downloaded.');
   } catch (error) {
     if (error.name === 'AbortError') return;
-    showStatus(`Couldn't save the Markdown file: ${error.message}`, 'error');
+    const label = format === 'pdf' ? 'PDF' : 'Markdown';
+    showStatus(`Couldn't export the ${label} file: ${error.message}`, 'error');
+  } finally {
+    exportMenu.open = false;
   }
-});
+}
 
-function downloadMarkdown(text, filename) {
-  const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+function downloadFile(blob, filename) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;

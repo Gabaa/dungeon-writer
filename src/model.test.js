@@ -77,6 +77,7 @@ test('Markdown includes connection flags for linked rooms', () => {
   assert.match(markdown, /Connections:\*\* 2 \(hidden, blocked\)/);
   assert.match(markdown, /- \*\*Stone basin\*\*\n  - Only visible at night/);
   assert.ok(markdown.includes(`## ${second.number}. ${second.name}`));
+  assert.match(markdown, /Only visible at night\n\n## 2\./);
 });
 
 test('saved legacy room sections migrate into object keys without losing details', () => {

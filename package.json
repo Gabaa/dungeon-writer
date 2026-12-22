@@ -12,5 +12,10 @@
   "devDependencies": {
     "vite": "^6.0.0",
     "vite-plugin-singlefile": "^2.0.0"
+  },
+  "dependencies": {
+    "dompurify": "^3.5.2",
+    "html2pdf.js": "^0.14.0",
+    "marked": "^18.4.4"
   }
 }
