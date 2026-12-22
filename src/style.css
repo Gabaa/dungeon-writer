@@ -79,8 +79,11 @@ main[hidden] { display: none; }
 .map-grid circle { fill: #e7e5dc; }
 .edge-group { cursor: pointer; }
 .edge-hit { stroke: transparent; stroke-width: 17; }
-.edge-line { stroke: #c8c9bc; stroke-width: 2; stroke-dasharray: 4 5; pointer-events: none; }
+.edge-line { stroke: #c8c9bc; stroke-width: 2; pointer-events: none; }
+.edge-hidden .edge-line { stroke-dasharray: 4 5; }
+.edge-blocker { stroke: #c8c9bc; stroke-width: 2; pointer-events: none; }
 .edge-selected .edge-line { stroke: var(--accent); stroke-width: 3; }
+.edge-selected .edge-blocker { stroke: var(--accent); stroke-width: 3; }
 .room-node { cursor: grab; outline: none; }
 .room-node:active { cursor: grabbing; }
 .room-node rect { fill: #fffefa; stroke: #dcded3; stroke-width: 1.2; transition: .15s ease; }
@@ -139,6 +142,11 @@ main[hidden] { display: none; }
 .editor-empty { color: #888a80; font-size: 12px; line-height: 1.7; padding: 3px 0; }
 .connection-intro { color: #8b8b81; font-size: 11px; line-height: 1.8; margin-bottom: 18px; }
 .connection-intro strong { color: #4a5446; font-weight: 600; }
+.connection-option { display: flex; align-items: flex-start; gap: 9px; margin: 0 0 15px; color: #585b52; font-size: 11px; cursor: pointer; }
+.connection-option input { margin: 1px 0 0; accent-color: var(--green); }
+.connection-option span { display: grid; gap: 4px; }
+.connection-option strong { font-weight: 600; }
+.connection-option small { color: #9b9a91; font-size: 9px; }
 .button-danger { margin-top: 25px; border: 1px solid #ecd7ce; color: #a45640; background: #fff9f6; }
 .button-danger:hover { background: #fbede6; }
 footer { display: flex; justify-content: space-between; padding: 0 2px 24px; color: #a09f96; font-size: 9px; }

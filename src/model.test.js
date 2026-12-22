@@ -30,6 +30,22 @@ test('generator clamps requested room count', () => {
   assert.equal(createDungeon(80).rooms.length, 24);
 });
 
+test('generated connections randomize hidden and blocked flags independently', () => {
+  const originalRandom = Math.random;
+  const values = [0.1, 0.1, 0.1, 0.2, 0.3, 0.4, 0.25, 0.15, 0.34, 0.17];
+  let index = 0;
+  Math.random = () => values[index++] ?? 0.9;
+  try {
+    const dungeon = createDungeon(3);
+    assert.deepEqual(dungeon.connections.map(({ hidden, blocked }) => ({ hidden, blocked })), [
+      { hidden: true, blocked: true },
+      { hidden: false, blocked: false },
+    ]);
+  } finally {
+    Math.random = originalRandom;
+  }
+});
+
 test('Markdown contains public prose and ordered object-oriented room keys', () => {
   const dungeon = createDungeon(2, 'The|Vault');
   dungeon.premise = 'Below the hill';
@@ -51,14 +67,14 @@ test('Markdown contains public prose and ordered object-oriented room keys', () 
   assert.doesNotMatch(markdown, /Below the hill/);
 });
 
-test('Markdown includes passage type and details for linked rooms', () => {
+test('Markdown includes connection flags for linked rooms', () => {
   const dungeon = createDungeon(2);
   const [first, second] = dungeon.rooms;
-  dungeon.connections[0].type = 'locked door';
-  dungeon.connections[0].label = 'requires the brass key';
+  dungeon.connections[0].hidden = true;
+  dungeon.connections[0].blocked = true;
   first.keys = [{ id: 'key-1', label: 'Stone basin', details: '', hidden: ['Only visible at night'] }];
   const markdown = exportMarkdown(dungeon);
-  assert.match(markdown, /Connections:\*\* 2 \(locked door: requires the brass key\)/);
+  assert.match(markdown, /Connections:\*\* 2 \(hidden, blocked\)/);
   assert.match(markdown, /- \*\*Stone basin\*\*\n  - Only visible at night/);
   assert.ok(markdown.includes(`## ${second.number}. ${second.name}`));
 });
@@ -119,6 +135,8 @@ test('editing text inside a keyed area updates its label until the area is empty
 
 test('Markdown embeds a self-contained SVG map with escaped room labels', () => {
   const dungeon = createDungeon(2, 'The Vault');
+  dungeon.connections[0].hidden = false;
+  dungeon.connections[0].blocked = false;
   dungeon.rooms[0].x = 12;
   dungeon.rooms[0].y = 30;
   dungeon.rooms[1].x = 176;
@@ -127,11 +145,27 @@ test('Markdown embeds a self-contained SVG map with escaped room labels', () => 
   const markdown = exportMarkdown(dungeon);
   const svg = markdown.slice(markdown.indexOf('<svg'), markdown.indexOf('</svg>') + '</svg>'.length);
   assert.match(markdown, /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
-  assert.match(markdown, /<line x1="119" y1="89" x2="283" y2="221" stroke="#c8c9bc"/);
+  assert.match(markdown, /<line x1="119" y1="89" x2="283" y2="221" stroke="#c8c9bc" stroke-width="2"\/>/);
+  assert.doesNotMatch(svg, /stroke-dasharray/);
   assert.match(svg, /A &amp; &quot;secret&quot; &apos;quote&apos;/);
   assert.doesNotMatch(svg, /A & "secret"/);
   assert.match(markdown, /<div>\n<svg/);
   assert.doesNotMatch(svg, /<img[^>]+src=/);
+});
+
+test('Markdown map renders hidden connections dashed and blocked connections crossed', () => {
+  const dungeon = createDungeon(2);
+  dungeon.rooms[0].x = 12;
+  dungeon.rooms[0].y = 30;
+  dungeon.rooms[1].x = 176;
+  dungeon.rooms[1].y = 162;
+  dungeon.connections[0].hidden = true;
+  dungeon.connections[0].blocked = true;
+
+  const markdown = exportMarkdown(dungeon);
+  const svg = markdown.slice(markdown.indexOf('<svg'), markdown.indexOf('</svg>') + '</svg>'.length);
+  assert.match(svg, /stroke-dasharray="4 5"/);
+  assert.match(svg, /<line x1="196\.61[^"]*" y1="160\.45[^"]*" x2="205\.38[^"]*" y2="149\.54[^"]*" stroke="#c8c9bc" stroke-width="2"\/>/);
 });
 
 test('Markdown map remains valid for an empty dungeon', () => {
@@ -151,4 +185,24 @@ test('local persistence saves and reads the project model', () => {
   saveDungeon(dungeon, storage);
   assert.deepEqual(loadDungeon(storage), dungeon);
   assert.ok(data.has(STORAGE_KEY));
+});
+
+test('loading older passage types migrates them to hidden and blocked flags', () => {
+  const dungeon = createDungeon(2);
+  const { hidden, blocked, ...legacyConnection } = dungeon.connections[0];
+  dungeon.connections[0] = { ...legacyConnection, type: 'secret door', label: 'old label' };
+  const storage = { getItem: () => JSON.stringify(dungeon) };
+
+  const loaded = loadDungeon(storage);
+  assert.deepEqual(loaded.connections[0], {
+    id: dungeon.connections[0].id,
+    from: dungeon.connections[0].from,
+    to: dungeon.connections[0].to,
+    hidden: true,
+    blocked: false,
+  });
+
+  dungeon.connections[0] = { ...legacyConnection, type: 'locked door' };
+  const lockedLoaded = loadDungeon({ getItem: () => JSON.stringify(dungeon) });
+  assert.equal(lockedLoaded.connections[0].blocked, true);
 });

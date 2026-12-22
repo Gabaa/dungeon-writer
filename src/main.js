@@ -2,6 +2,7 @@ import './style.css';
 import {
   createDungeon,
   createRoom,
+  connectionBlockerSegment,
   exportMarkdown,
   loadDungeon,
   MAP_PADDING,
@@ -466,7 +467,14 @@ function renderMap() {
     const a = position(from);
     const b = position(to);
     const active = selectedConnectionId === link.id;
-    return `<g class="edge-group ${active ? 'edge-selected' : ''}" data-connection="${escapeHtml(link.id)}" tabindex="0" role="button" aria-label="${escapeHtml(`${from.name} to ${to.name}, ${link.type}`)}"><line x1="${a.x + MAP_ROOM_WIDTH / 2}" y1="${a.y + MAP_ROOM_HEIGHT / 2}" x2="${b.x + MAP_ROOM_WIDTH / 2}" y2="${b.y + MAP_ROOM_HEIGHT / 2}" class="edge-hit"/><line x1="${a.x + MAP_ROOM_WIDTH / 2}" y1="${a.y + MAP_ROOM_HEIGHT / 2}" x2="${b.x + MAP_ROOM_WIDTH / 2}" y2="${b.y + MAP_ROOM_HEIGHT / 2}" class="edge-line"/></g>`;
+    const x1 = a.x + MAP_ROOM_WIDTH / 2;
+    const y1 = a.y + MAP_ROOM_HEIGHT / 2;
+    const x2 = b.x + MAP_ROOM_WIDTH / 2;
+    const y2 = b.y + MAP_ROOM_HEIGHT / 2;
+    const blocker = link.blocked ? connectionBlockerSegment(x1, y1, x2, y2) : null;
+    const statuses = [link.hidden ? 'hidden' : '', link.blocked ? 'blocked' : ''].filter(Boolean);
+    const label = `${from.name} to ${to.name}${statuses.length ? `, ${statuses.join(', ')}` : ''}`;
+    return `<g class="edge-group ${link.hidden ? 'edge-hidden' : ''} ${active ? 'edge-selected' : ''}" data-connection="${escapeHtml(link.id)}" tabindex="0" role="button" aria-label="${escapeHtml(label)}"><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="edge-hit"/><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="edge-line"/>${blocker ? `<line x1="${blocker.x1}" y1="${blocker.y1}" x2="${blocker.x2}" y2="${blocker.y2}" class="edge-blocker"/>` : ''}</g>`;
   }).join('');
 
   const nodes = dungeon.rooms.map((room) => {
@@ -506,7 +514,7 @@ function hasAuthoredContent() {
     dungeon.rooms.some((room) =>
     room.name !== `Room ${room.number}` || room.description.trim() || room.keys?.some((key) =>
       key.label || key.details.trim() || key.hidden.some((detail) => detail.trim())),
-  ) || dungeon.connections.some((link) => link.type !== 'open passage' || link.label);
+  ) || dungeon.connections.some((link) => link.hidden || link.blocked);
 }
 
 function showModeScreen() {
@@ -758,8 +766,8 @@ function selectRoom(roomId) {
         id: `link-${Date.now().toString(36)}`,
         from: connectFromId,
         to: roomId,
-        type: 'open passage',
-        label: '',
+        hidden: false,
+        blocked: false,
       });
       selectedConnectionId = null;
       persist();
@@ -795,18 +803,13 @@ function renderConnectionEditor() {
   const to = dungeon.rooms.find((room) => room.id === link.to);
   roomEditor.innerHTML = `
     <div class="connection-intro">Between <strong>${escapeHtml(from?.name ?? 'Room')}</strong> and <strong>${escapeHtml(to?.name ?? 'Room')}</strong></div>
-    <label class="field-label" for="link-type">Passage</label>
-    <select class="text-input" id="link-type">
-      ${['open passage', 'door', 'locked door', 'secret door', 'stairs', 'blocked'].map((type) => `<option ${link.type === type ? 'selected' : ''}>${type}</option>`).join('')}
-    </select>
-    <label class="field-label field-label-spaced" for="link-label">Details</label>
-    <span class="field-hint">Optional label, key, or requirement.</span>
-    <input class="text-input" id="link-label" maxlength="120" value="${escapeHtml(link.label)}" />
+    <label class="connection-option"><input id="link-hidden" type="checkbox" ${link.hidden ? 'checked' : ''} /> <span><strong>Hidden</strong><small>Render this connection as dashed.</small></span></label>
+    <label class="connection-option"><input id="link-blocked" type="checkbox" ${link.blocked ? 'checked' : ''} /> <span><strong>Blocked</strong><small>Draw a line across this connection.</small></span></label>
     <button class="button button-danger" id="delete-link" type="button">Remove connection</button>
   `;
   roomEditor.oninput = (event) => {
-    if (event.target.id === 'link-type') link.type = event.target.value;
-    if (event.target.id === 'link-label') link.label = event.target.value;
+    if (event.target.id === 'link-hidden') link.hidden = event.target.checked;
+    if (event.target.id === 'link-blocked') link.blocked = event.target.checked;
     persist();
     renderMap();
   };

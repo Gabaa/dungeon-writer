@@ -52,8 +52,8 @@ export function createDungeon(count = 7, title = 'Untitled Dungeon') {
           id: `link-${rooms[i].id}-${rooms[j].id}`,
           from: rooms[i].id,
           to: rooms[j].id,
-          type: 'open passage',
-          label: '',
+          hidden: Math.random() < 2 / 6,
+          blocked: Math.random() < 1 / 6,
         });
       }
     }
@@ -100,6 +100,15 @@ export function loadDungeon(storage = globalThis.localStorage) {
       keys,
     };
   });
+  parsed.connections = parsed.connections.map((connection) => {
+    const { type, label, ...savedConnection } = connection;
+    return {
+      ...savedConnection,
+      hidden: connection.hidden === true || (connection.hidden == null && type === 'secret door'),
+      blocked: connection.blocked === true ||
+        (connection.blocked == null && ['blocked', 'locked door'].includes(type)),
+    };
+  });
   delete parsed.premise;
   return parsed;
 }
@@ -141,6 +150,24 @@ function truncate(text, max) {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
+export function connectionBlockerSegment(x1, y1, x2, y2, length = 14) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const distance = Math.hypot(dx, dy);
+  if (!distance) return null;
+  const halfLength = length / 2;
+  const midpointX = (x1 + x2) / 2;
+  const midpointY = (y1 + y2) / 2;
+  const offsetX = (dy / distance) * halfLength;
+  const offsetY = (-dx / distance) * halfLength;
+  return {
+    x1: midpointX - offsetX,
+    y1: midpointY - offsetY,
+    x2: midpointX + offsetX,
+    y2: midpointY + offsetY,
+  };
+}
+
 function exportMapSvg(dungeon) {
   if (!dungeon.rooms.length) {
     return `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Dungeon room layout" viewBox="0 0 640 330" width="640" height="330">
@@ -165,10 +192,20 @@ function exportMapSvg(dungeon) {
     if (!from || !to) return '';
     const a = position(from);
     const b = position(to);
-    const label = `${from.name} to ${to.name}, ${link.type}${link.label ? `: ${link.label}` : ''}`;
+    const statuses = [
+      link.hidden ? 'hidden' : '',
+      link.blocked ? 'blocked' : '',
+    ].filter(Boolean);
+    const label = `${from.name} to ${to.name}${statuses.length ? `, ${statuses.join(', ')}` : ''}`;
+    const x1 = a.x + MAP_ROOM_WIDTH / 2;
+    const y1 = a.y + MAP_ROOM_HEIGHT / 2;
+    const x2 = b.x + MAP_ROOM_WIDTH / 2;
+    const y2 = b.y + MAP_ROOM_HEIGHT / 2;
+    const blocker = link.blocked ? connectionBlockerSegment(x1, y1, x2, y2) : null;
     return `<g role="img" aria-label="${escapeSvg(label)}">
   <title>${escapeSvg(label)}</title>
-  <line x1="${a.x + MAP_ROOM_WIDTH / 2}" y1="${a.y + MAP_ROOM_HEIGHT / 2}" x2="${b.x + MAP_ROOM_WIDTH / 2}" y2="${b.y + MAP_ROOM_HEIGHT / 2}" stroke="#c8c9bc" stroke-width="2" stroke-dasharray="4 5"/>
+  <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#c8c9bc" stroke-width="2"${link.hidden ? ' stroke-dasharray="4 5"' : ''}/>
+  ${blocker ? `<line x1="${blocker.x1}" y1="${blocker.y1}" x2="${blocker.x2}" y2="${blocker.y2}" stroke="#c8c9bc" stroke-width="2"/>` : ''}
 </g>`;
   }).join('');
 
@@ -285,7 +322,11 @@ export function exportMarkdown(dungeon) {
     const entrances = links.map((link) => {
       const otherId = link.from === room.id ? link.to : link.from;
       const other = dungeon.rooms.find((candidate) => candidate.id === otherId);
-      return other ? `${other.number} (${markdownEscape(link.type)}${link.label ? `: ${markdownEscape(link.label)}` : ''})` : '';
+      const statuses = [
+        link.hidden ? 'hidden' : '',
+        link.blocked ? 'blocked' : '',
+      ].filter(Boolean);
+      return other ? `${other.number}${statuses.length ? ` (${statuses.map(markdownEscape).join(', ')})` : ''}` : '';
     }).filter(Boolean);
 
     return [
