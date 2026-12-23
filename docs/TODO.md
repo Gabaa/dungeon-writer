@@ -2,10 +2,11 @@
 
 ## Features
 
-- Guided mode. Could include theme, palette, distributing room types (monster, treasure, trap, special) to the generated layout, writing vague room descriptions, or none of these.
-- An overview of the adventure section, before layout. Could be called e.g. "Adventure Overview", "What's Going On", "The Situation".
-- Save to JSON.
-- Load from JSON.
+- Deleting rooms.
+- Re-numbering rooms.
+- An overview of the adventure section before the map. E.g. Adventure Overview, GM Overview, What's Going On, The Situation, or similar.
+- Guided mode. Could include theme, palette, distributing room types (monster, treasure, trap, special) to the generated layout, writing vague room descriptions, or something else entirely.
+- Save to/load from JSON.
 
 ## Bugs & Improvements
 
