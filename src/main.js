@@ -44,7 +44,7 @@ selectedRoomId = dungeon.rooms[0]?.id ?? null;
 
 app.innerHTML = `
   <header class="topbar">
-    <a class="brand" href="#" aria-label="Dungeon Writer home"><span class="brand-mark">D</span> dungeon writer</a>
+    <a class="brand" href="#" aria-label="Dungeon Writer home"><span class="brand-mark">D</span> Dungeon Writer</a>
     <input id="dungeon-title" class="topbar-title" aria-label="Dungeon title" maxlength="100" ${hasCurrentDungeon ? '' : 'hidden'} />
     <div class="top-actions">
       <button class="button button-outline" id="new-dungeon-button" type="button" ${hasCurrentDungeon ? '' : 'hidden'}>New Dungeon</button>
@@ -576,9 +576,9 @@ function render() {
 function hasAuthoredContent() {
   return dungeon.title !== 'Untitled Dungeon' ||
     dungeon.rooms.some((room) =>
-    room.name !== `Room ${room.number}` || room.description.trim() || room.keys?.some((key) =>
-      key.label || key.details.trim() || key.hidden.some((detail) => detail.trim())),
-  ) || dungeon.connections.some((link) => link.hidden || link.blocked);
+      room.name !== `Room ${room.number}` || room.description.trim() || room.keys?.some((key) =>
+        key.label || key.details.trim() || key.hidden.some((detail) => detail.trim())),
+    ) || dungeon.connections.some((link) => link.hidden || link.blocked);
 }
 
 function showModeScreen() {
